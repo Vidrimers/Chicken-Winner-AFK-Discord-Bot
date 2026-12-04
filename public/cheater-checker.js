@@ -242,15 +242,18 @@ function setReportFilter(filter) {
   // Таб «Связи» — показываем группы, скрываем обычные колонки
   const resultsGrid = document.getElementById('resultsGrid');
   const linksContainer = document.getElementById('linksGroupsContainer');
+  const linksSearch = document.getElementById('linksGroupsSearch');
   if (filter === 'links') {
     resultsGrid.style.display = 'none';
     linksContainer.style.display = 'block';
+    if (linksSearch) linksSearch.style.display = 'block';
     linksPage = 1;
     renderLinksGroups();
     return;
   } else {
     resultsGrid.style.display = '';
     linksContainer.style.display = 'none';
+    if (linksSearch) linksSearch.style.display = 'none';
     document.getElementById('linksPagination').innerHTML = '';
   }
 
@@ -426,36 +429,46 @@ function toggleSearch() {
 /**
  * Мгновенный поиск по нику или SteamID
  */
-function filterProfileCards(query) {
-  const raw = query.trim();
-  const q = raw.toLowerCase();
+// ===== Общий поиск по профилям (нормализация + матчинг) =====
 
-  if (!q) {
+// «Украшенные» символы (𝑇𝑤𝑖𝑠𝑇, полная ширина и т.п.) приводим к обычным буквам
+function normalizeSearch(s) {
+  return String(s || '').normalize('NFKC').toLowerCase();
+}
+
+// Из запроса вытаскиваем SteamID (/profiles/123...) или vanity-имя (/id/name) из ссылки
+function parseSearchQuery(raw) {
+  const str = String(raw || '').trim();
+  const sidMatch = str.match(/steamcommunity\.com\/profiles\/(\d{17})/i) || str.match(/^(\d{17})$/);
+  const vanityMatch = str.match(/steamcommunity\.com\/id\/([^\/?#]+)/i);
+  return {
+    sid: sidMatch ? sidMatch[1] : '',
+    vanity: vanityMatch ? decodeURIComponent(vanityMatch[1]) : '',
+    text: normalizeSearch(str),
+  };
+}
+
+// Совпадение профиля с запросом: ник, SteamID, vanity-имя, автор
+function profileMatchesQuery(p, parsed) {
+  if (parsed.sid && (p.steam_id || '').includes(parsed.sid)) return true;
+  if (parsed.vanity && normalizeSearch(p.original_vanity_url).includes(normalizeSearch(parsed.vanity))) return true;
+  return normalizeSearch(p.persona_name).includes(parsed.text) ||
+    (p.steam_id || '').includes(parsed.text) ||
+    normalizeSearch(p.original_vanity_url).includes(parsed.text) ||
+    normalizeSearch(p.reported_by_name).includes(parsed.text);
+}
+
+function filterProfileCards(query) {
+  const raw = String(query || '').trim();
+  if (!raw) {
     renderBannedPage();
     renderCleanPage();
     updateCounters();
     return;
   }
 
-  // Нормализация: из ссылки Steam вытаскиваем SteamID (/profiles/123...) или vanity (/id/name)
-  const sidMatch = raw.match(/steamcommunity\.com\/profiles\/(\d{17})/i) || raw.match(/^(\d{17})$/);
-  const vanityMatch = raw.match(/steamcommunity\.com\/id\/([^\/?#]+)/i);
-  const sid = sidMatch ? sidMatch[1] : '';
-  const vanity = vanityMatch ? decodeURIComponent(vanityMatch[1]) : '';
-
-  // «Украшенные» символы (𝑇𝑤𝑖𝑠𝑇, полная ширина и т.п.) приводим к обычным буквам
-  const norm = (s) => String(s || '').normalize('NFKC').toLowerCase();
-  const qn = norm(raw);
-
-  const matches = (p) => {
-    if (sid && (p.steam_id || '').includes(sid)) return true;
-    if (vanity && norm(p.original_vanity_url).includes(norm(vanity))) return true;
-    return norm(p.persona_name).includes(qn) ||
-      (p.steam_id || '').includes(q) ||
-      norm(p.original_vanity_url).includes(qn) ||
-      norm(p.reported_by_name).includes(qn);
-  };
-
+  const parsed = parseSearchQuery(raw);
+  const matches = (p) => profileMatchesQuery(p, parsed);
   const filteredBanned = allBannedProfiles.filter(matches);
   const filteredClean = allCleanProfiles.filter(matches);
   
@@ -882,6 +895,7 @@ function bindEvents() {
   initClearableInput('profileSearchInput', 'profileSearchClearBtn', (val) => filterProfileCards(val));
   initClearableInput('moveSearchInput', 'moveSearchClearBtn', (val) => filterMoveProfiles(val));
   initClearableInput('linksSearchInput', 'linksSearchClearBtn', (val) => filterLinksProfiles(val));
+initClearableInput('linksGroupsSearchInput', 'linksGroupsSearchClearBtn', (val) => filterLinksGroups(val));
   initClearableInput('friendsSearchInput', 'friendsSearchClearBtn', (val) => filterFriends(val));
 
   // Селектор количества на страницу
@@ -1265,6 +1279,7 @@ function pluralAccounts(n) {
 const LINKS_PER_PAGE = 10;
 let _linksSteamId = null;        // steamId карточки, для которой открыта модалка
 let _linksSearchQuery = '';
+let _linksGroupsQuery = '';
 let _linksProfilesCache = null;  // все профили (читеры + боты)
 let _linksModalTab = 'all';      // фильтр таба: all / cheater / bot
 let _linksModalPage = 0;         // текущая страница списка в модалке связей
@@ -1355,6 +1370,14 @@ function filterLinksProfiles(query) {
   renderLinksProfilesList(0);
 }
 
+// Поиск групп в табе «Связи»: по игроку внутри группы или по имени группы
+function filterLinksGroups(query) {
+  _linksGroupsQuery = query || '';
+  toggleClearBtn(document.getElementById('linksGroupsSearchInput'), document.getElementById('linksGroupsSearchClearBtn'));
+  linksPage = 1;
+  renderLinksGroupsPage();
+}
+
 async function loadLinksProfiles() {
   const container = document.getElementById('linksProfilesList');
   container.innerHTML = '<p style="text-align:center;opacity:0.5;font-size:13px;padding:20px 0">Загрузка...</p>';
@@ -1401,11 +1424,8 @@ function renderLinksProfilesList(page) {
   }
 
   if (_linksSearchQuery) {
-    const q = _linksSearchQuery;
-    list = list.filter(p =>
-      (p.persona_name || '').toLowerCase().includes(q) ||
-      (p.steam_id || '').includes(q)
-    );
+    const parsed = parseSearchQuery(_linksSearchQuery);
+    list = list.filter(p => profileMatchesQuery(p, parsed));
   }
 
   const myTags = _linksCache[_linksSteamId] || [];
@@ -1950,7 +1970,22 @@ function updateGroupHeader(groupId) {
 
 function renderLinksGroupsPage() {
   const container = document.getElementById('linksGroupsContainer');
-  const groups = _linksGroupsData;
+  let groups = _linksGroupsData;
+
+  // Поиск по группам: совпадение с игроком внутри группы (ник/SteamID/ссылка) или с именем группы
+  const q = String(_linksGroupsQuery || '').trim();
+  if (q) {
+    const parsed = parseSearchQuery(q);
+    groups = groups.filter((g) =>
+      normalizeSearch(g.name).includes(parsed.text) ||
+      (g.group || []).some((p) => profileMatchesQuery(p, parsed))
+    );
+    if (!groups.length) {
+      container.innerHTML = '<p style="text-align:center;opacity:0.5;font-size:13px;padding:20px 0">Ничего не найдено</p>';
+      document.getElementById('linksPagination').innerHTML = '';
+      return;
+    }
+  }
 
   const totalPages = Math.ceil(groups.length / PAGE_SIZE);
   if (linksPage > totalPages) linksPage = totalPages || 1;

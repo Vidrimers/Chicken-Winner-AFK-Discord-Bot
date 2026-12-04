@@ -134,6 +134,10 @@
           </div>
         </div>
         <!-- Группы связей (таб «Связи») -->
+        <div id="linksGroupsSearch" style="display:none;position:relative;margin-bottom:10px">
+          <input type="text" class="steam-input" id="linksGroupsSearchInput" placeholder="Поиск по игроку или названию группы..." style="width:100%;" oninput="filterLinksGroups(this.value)">
+          <button class="input-clear-btn" id="linksGroupsSearchClearBtn" title="Очистить" aria-label="Очистить поиск">×</button>
+        </div>
         <div id="linksGroupsContainer" style="display:none"></div>
         <div class="pagination" id="linksPagination"></div>
       </section>
