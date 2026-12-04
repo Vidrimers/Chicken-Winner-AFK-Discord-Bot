@@ -242,18 +242,18 @@ function setReportFilter(filter) {
   // Таб «Связи» — показываем группы, скрываем обычные колонки
   const resultsGrid = document.getElementById('resultsGrid');
   const linksContainer = document.getElementById('linksGroupsContainer');
-  const linksSearch = document.getElementById('linksGroupsSearch');
   if (filter === 'links') {
     resultsGrid.style.display = 'none';
     linksContainer.style.display = 'block';
-    if (linksSearch) linksSearch.style.display = 'block';
+    // Главный поиск действует и на группы
+    const mainSearch = document.getElementById('profileSearchInput');
+    _linksGroupsQuery = (mainSearch && mainSearch.value.trim()) || '';
     linksPage = 1;
     renderLinksGroups();
     return;
   } else {
     resultsGrid.style.display = '';
     linksContainer.style.display = 'none';
-    if (linksSearch) linksSearch.style.display = 'none';
     document.getElementById('linksPagination').innerHTML = '';
   }
 
@@ -460,6 +460,15 @@ function profileMatchesQuery(p, parsed) {
 
 function filterProfileCards(query) {
   const raw = String(query || '').trim();
+  _linksGroupsQuery = raw;
+
+  // Таб «Связи» — фильтруем группы (по игроку внутри или по имени группы)
+  if (currentReportFilter === 'links') {
+    linksPage = 1;
+    renderLinksGroupsPage();
+    return;
+  }
+
   if (!raw) {
     renderBannedPage();
     renderCleanPage();
@@ -895,7 +904,6 @@ function bindEvents() {
   initClearableInput('profileSearchInput', 'profileSearchClearBtn', (val) => filterProfileCards(val));
   initClearableInput('moveSearchInput', 'moveSearchClearBtn', (val) => filterMoveProfiles(val));
   initClearableInput('linksSearchInput', 'linksSearchClearBtn', (val) => filterLinksProfiles(val));
-initClearableInput('linksGroupsSearchInput', 'linksGroupsSearchClearBtn', (val) => filterLinksGroups(val));
   initClearableInput('friendsSearchInput', 'friendsSearchClearBtn', (val) => filterFriends(val));
 
   // Селектор количества на страницу
@@ -1368,14 +1376,6 @@ function filterLinksProfiles(query) {
   _linksSearchQuery = query.toLowerCase().trim();
   toggleClearBtn(document.getElementById('linksSearchInput'), document.getElementById('linksSearchClearBtn'));
   renderLinksProfilesList(0);
-}
-
-// Поиск групп в табе «Связи»: по игроку внутри группы или по имени группы
-function filterLinksGroups(query) {
-  _linksGroupsQuery = query || '';
-  toggleClearBtn(document.getElementById('linksGroupsSearchInput'), document.getElementById('linksGroupsSearchClearBtn'));
-  linksPage = 1;
-  renderLinksGroupsPage();
 }
 
 async function loadLinksProfiles() {
