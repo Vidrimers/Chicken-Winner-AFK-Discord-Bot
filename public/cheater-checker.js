@@ -427,25 +427,33 @@ function toggleSearch() {
  * Мгновенный поиск по нику или SteamID
  */
 function filterProfileCards(query) {
-  const q = query.toLowerCase().trim();
-  
+  const raw = query.trim();
+  const q = raw.toLowerCase();
+
   if (!q) {
     renderBannedPage();
     renderCleanPage();
     updateCounters();
     return;
   }
-  
-  const filteredBanned = allBannedProfiles.filter(p => 
-    (p.persona_name || '').toLowerCase().includes(q) || 
-    (p.steam_id || '').includes(q) ||
-    (p.reported_by_name || '').toLowerCase().includes(q)
-  );
-  const filteredClean = allCleanProfiles.filter(p => 
-    (p.persona_name || '').toLowerCase().includes(q) || 
-    (p.steam_id || '').includes(q) ||
-    (p.reported_by_name || '').toLowerCase().includes(q)
-  );
+
+  // Нормализация: из ссылки Steam вытаскиваем SteamID (/profiles/123...) или vanity (/id/name)
+  const sidMatch = raw.match(/steamcommunity\.com\/profiles\/(\d{17})/i) || raw.match(/^(\d{17})$/);
+  const vanityMatch = raw.match(/steamcommunity\.com\/id\/([^\/?#]+)/i);
+  const sid = sidMatch ? sidMatch[1] : '';
+  const vanity = vanityMatch ? decodeURIComponent(vanityMatch[1]).toLowerCase() : '';
+
+  const matches = (p) => {
+    if (sid && (p.steam_id || '').includes(sid)) return true;
+    if (vanity && (p.original_vanity_url || '').toLowerCase().includes(vanity)) return true;
+    return (p.persona_name || '').toLowerCase().includes(q) ||
+      (p.steam_id || '').includes(q) ||
+      (p.original_vanity_url || '').toLowerCase().includes(q) ||
+      (p.reported_by_name || '').toLowerCase().includes(q);
+  };
+
+  const filteredBanned = allBannedProfiles.filter(matches);
+  const filteredClean = allCleanProfiles.filter(matches);
   
   const bannedContainer = document.getElementById('bannedCards');
   const cleanContainer = document.getElementById('cleanCards');
