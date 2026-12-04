@@ -441,15 +441,19 @@ function filterProfileCards(query) {
   const sidMatch = raw.match(/steamcommunity\.com\/profiles\/(\d{17})/i) || raw.match(/^(\d{17})$/);
   const vanityMatch = raw.match(/steamcommunity\.com\/id\/([^\/?#]+)/i);
   const sid = sidMatch ? sidMatch[1] : '';
-  const vanity = vanityMatch ? decodeURIComponent(vanityMatch[1]).toLowerCase() : '';
+  const vanity = vanityMatch ? decodeURIComponent(vanityMatch[1]) : '';
+
+  // «Украшенные» символы (𝑇𝑤𝑖𝑠𝑇, полная ширина и т.п.) приводим к обычным буквам
+  const norm = (s) => String(s || '').normalize('NFKC').toLowerCase();
+  const qn = norm(raw);
 
   const matches = (p) => {
     if (sid && (p.steam_id || '').includes(sid)) return true;
-    if (vanity && (p.original_vanity_url || '').toLowerCase().includes(vanity)) return true;
-    return (p.persona_name || '').toLowerCase().includes(q) ||
+    if (vanity && norm(p.original_vanity_url).includes(norm(vanity))) return true;
+    return norm(p.persona_name).includes(qn) ||
       (p.steam_id || '').includes(q) ||
-      (p.original_vanity_url || '').toLowerCase().includes(q) ||
-      (p.reported_by_name || '').toLowerCase().includes(q);
+      norm(p.original_vanity_url).includes(qn) ||
+      norm(p.reported_by_name).includes(qn);
   };
 
   const filteredBanned = allBannedProfiles.filter(matches);
